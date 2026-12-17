@@ -29,9 +29,9 @@ jobs:
       - name: Check generated entry files are in sync
         run: |
           set -euo pipefail
-          before="$(sha256sum workers/unified.js functions/api/parse.js functions/api/proxy.js functions/api/user.js functions/api/health.js)"
+          before="$(sha256sum workers/unified.js functions/api/parse.js functions/api/proxy.js functions/api/user.js functions/api/comment.js functions/api/health.js)"
           python3 scripts/build.py
-          after="$(sha256sum workers/unified.js functions/api/parse.js functions/api/proxy.js functions/api/user.js functions/api/health.js)"
+          after="$(sha256sum workers/unified.js functions/api/parse.js functions/api/proxy.js functions/api/user.js functions/api/comment.js functions/api/health.js)"
           if [ "$before" != "$after" ]; then
             echo "::error::生成物与 edge-core/ 不同步，请在本地运行 python3 scripts/build.py 后提交"
             exit 1
@@ -44,6 +44,7 @@ jobs:
           node --check functions/api/parse.js
           node --check functions/api/proxy.js
           node --check functions/api/user.js
+          node --check functions/api/comment.js
           node --check functions/api/health.js
 
   deploy-cf:

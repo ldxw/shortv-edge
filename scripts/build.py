@@ -5,6 +5,7 @@
   - functions/api/parse.js    Pages 解析路由（核心内联）
   - functions/api/proxy.js    Pages 代理路由（核心内联）
   - functions/api/user.js     Pages 用户主页路由（核心内联）
+  - functions/api/comment.js  Pages 评论/回复路由（核心内联）
   - functions/api/health.js   Pages 探活路由（静态）
 
 改动 edge-core/ 后运行：python3 scripts/build.py
@@ -21,6 +22,8 @@ ACCESS = CORE.joinpath("access.js").read_text(encoding="utf-8")
 SEEDS = CORE.joinpath("seeds.js").read_text(encoding="utf-8")
 SIGN = CORE.joinpath("douyin-sign.js").read_text(encoding="utf-8")
 USER = CORE.joinpath("user.js").read_text(encoding="utf-8")
+COMMENT = CORE.joinpath("comment.js").read_text(encoding="utf-8")
+EMOJI = CORE.joinpath("douyin-emoji.js").read_text(encoding="utf-8")
 PLATFORMS_DIR = CORE / "platforms"
 PLATFORMS = "\n".join(
     path.read_text(encoding="utf-8")
@@ -51,16 +54,20 @@ PARSER_INLINE = PARSER.replace(
 )
 assert "export async function handleParse" not in PARSER_INLINE
 USER_BUNDLE = SEEDS + "\n" + SIGN + "\n" + ACCESS + "\n" + PLATFORMS + "\n" + PARSER_INLINE + "\n" + USER
+# 评论入口同样复用整份解析束（signedGet/DY_WWW/jsonResponse/extractFirstUrl 等符号可见），
+# 额外内联 douyin-emoji.js，把评论文本里的 [微笑] 等占位符映射为表情图 URL。
+COMMENT_BUNDLE = SEEDS + "\n" + SIGN + "\n" + ACCESS + "\n" + PLATFORMS + "\n" + PARSER_INLINE + "\n" + EMOJI + "\n" + COMMENT
 WRAPPED = (
     wrap_iife(PARSE_BUNDLE, "handleParse") + "\n"
     + wrap_iife(PROXY_BUNDLE, "handleProxy") + "\n"
-    + wrap_iife(USER_BUNDLE, "handleUser")
+    + wrap_iife(USER_BUNDLE, "handleUser") + "\n"
+    + wrap_iife(COMMENT_BUNDLE, "handleComment")
 )
 
 ROUTER = r"""
 
 /* ============================================================
- * 统一路由：/index2.html 说明页；/api/parse 解析；/api/proxy 媒体代理；/api/user 用户主页；/api/health 探活；其余 404。
+ * 统一路由：/index2.html 说明页；/api/parse 解析；/api/proxy 媒体代理；/api/user 用户主页；/api/comment 评论/回复；/api/health 探活；其余 404。
  * 说明页 HTML 由 build.py 从 index2.html 内联到 EDGE_INDEX_HTML，零外部依赖。
  * 同一入口同时兼容：
  *   - Cloudflare Workers   : export default { fetch }
@@ -95,6 +102,9 @@ async function edgeRoute(request, env) {
     if (path === "/api/user" || path === "/user") {
         return handleUser(request, env);
     }
+    if (path === "/api/comment" || path === "/api/comments" || path === "/comment") {
+        return handleComment(request, env);
+    }
     if (path === "/api/health" || path === "/health") {
         return new Response(
             JSON.stringify({code: 200, msg: "ok", data: {status: "ok", service: "shortv-edge"}}),
@@ -113,7 +123,7 @@ async function edgeRoute(request, env) {
     }
 
     return new Response(
-        JSON.stringify({code: 404, msg: "未找到该路由，可用 /api/parse、/api/proxy、/api/user 或 /api/health", data: []}),
+        JSON.stringify({code: 404, msg: "未找到该路由，可用 /api/parse、/api/proxy、/api/user、/api/comment 或 /api/health", data: []}),
         {status: 404, headers: EDGE_JSON_HEADERS}
     );
 }
@@ -143,7 +153,7 @@ WORKER_HEADER = (
     "/**\n"
     " * 短视频解析 + 媒体代理 · 双平台通用单文件 Worker\n"
     " * 适用：Cloudflare Workers / EdgeOne Workers / Cloudflare Pages / EdgeOne Pages\n"
-    " * 路由：/index2.html（说明页）  /api/parse（解析）  /api/proxy（防盗链代理）  /api/user（用户主页，需登录 Cookie）  /api/health（探活）\n"
+    " * 路由：/index2.html（说明页）  /api/parse（解析）  /api/proxy（防盗链代理）  /api/user（用户主页，需登录 Cookie）  /api/comment（评论/回复）  /api/health（探活）\n"
     " * 由 edge-core 自动生成，改动核心后运行 python3 scripts/build.py。\n"
     " */\n"
 )
@@ -220,12 +230,14 @@ def main():
     (fn_dir / "parse.js").write_text(make_function("parse", "handleParse", PARSE_BUNDLE, "handleParse"), encoding="utf-8")
     (fn_dir / "proxy.js").write_text(make_function("proxy", "handleProxy", PROXY_BUNDLE, "handleProxy"), encoding="utf-8")
     (fn_dir / "user.js").write_text(make_function("user", "handleUser", USER_BUNDLE, "handleUser"), encoding="utf-8")
+    (fn_dir / "comment.js").write_text(make_function("comment", "handleComment", COMMENT_BUNDLE, "handleComment"), encoding="utf-8")
     (fn_dir / "health.js").write_text(HEALTH_FUNCTION, encoding="utf-8")
 
     print("生成 workers/unified.js")
     print("生成 functions/api/parse.js")
     print("生成 functions/api/proxy.js")
     print("生成 functions/api/user.js")
+    print("生成 functions/api/comment.js")
     print("生成 functions/api/health.js")
     print("完成")
 

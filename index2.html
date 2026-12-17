@@ -313,6 +313,18 @@
 
   <div class="panel">
     <div class="panel-head">
+      <span class="endpoint">/api/comment</span>
+      <span class="tag">评论/回复</span>
+    </div>
+    <p>用游客态抓取作品评论列表。传 <code>id</code>（作品 aweme_id）或 <code>url</code>（分享链接），可选 <code>cursor</code>（默认 0）与 <code>count</code>（1–50，默认 20）。带 <code>comment_id</code> 时改抓该条评论的回复列表（count 1–30，默认 10）。<code>data</code> 含 <code>comments</code>、<code>cursor</code>、<code>has_more</code>、<code>total</code>。每条评论的 <code>emojis</code> 是「<code>[微笑]</code> 等占位符 → 表情图 URL」映射，前端据此把文字替换成表情图。公开接口，无需 key。</p>
+    <pre><span class="tok-com"># 评论列表</span>
+<span class="tok-kw">curl</span> -s <span class="tok-str">"https://你的域名/api/comment?id=作品ID&amp;count=20"</span>
+<span class="tok-com"># 某条评论的回复</span>
+<span class="tok-kw">curl</span> -s <span class="tok-str">"https://你的域名/api/comment?id=作品ID&amp;comment_id=评论ID"</span></pre>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
       <span class="endpoint">/api/health</span>
       <span class="tag">探活</span>
     </div>
@@ -363,7 +375,28 @@ videoEl.src = proxy;</pre>
   <span class="tok-kw">const</span> play = <span class="tok-str">`${API}/api/proxy?proxyurl=${btoa(item.url)}&amp;type=douyin&amp;download=false`</span>;
 }</pre>
 
-    <p>解析接口自动识别抖音、微博、B站、快手、小红书、豆包、即梦、今日头条、最右、皮皮虾、皮皮搞笑、豆包对话页与网易云的分享链接，返回的 <code>data</code> 含 <code>title</code>、<code>author</code>、<code>cover</code>、<code>url</code>、<code>quality</code>、<code>duration</code>、<code>images</code> 与 <code>video_backup</code> 等字段。<code>proxyurl</code> 支持明文或 Base64，<code>type</code> 取对应平台名（<code>douyin</code> / <code>weibo</code> / <code>bilibili</code> / <code>kuaishou</code> / <code>xiaohongshu</code> / <code>doubao</code> / <code>jimeng</code> / <code>toutiao</code> / <code>zuiyou</code> / <code>pixia</code> / <code>pigx</code> / <code>doubao-duihua</code> / <code>wangyiyun</code>）决定注入的 Referer。网易云额外接受 <code>level</code> 与 <code>type</code> 查询参数（如 <code>?id=歌曲ID&amp;level=lossless&amp;type=json</code>）。用户主页接口 <code>/api/user</code> 的 <code>data</code> 为 <code>{sec_uid, total, has_more, list}</code>，作品数组在 <code>list</code>，<code>count</code> 取 1–200。</p>
+    <span class="lang-tag">cURL · 评论与回复</span>
+    <pre><span class="tok-com"># 作品评论列表（游客态，无需 key）</span>
+<span class="tok-kw">curl</span> -s <span class="tok-str">"https://你的域名/api/comment?id=作品ID&amp;cursor=0&amp;count=20"</span>
+
+<span class="tok-com"># 某条评论的回复列表</span>
+<span class="tok-kw">curl</span> -s <span class="tok-str">"https://你的域名/api/comment?id=作品ID&amp;comment_id=评论ID&amp;count=10"</span></pre>
+
+    <span class="lang-tag">JavaScript · 拉取评论</span>
+    <pre><span class="tok-com">// data.comments 为评论数组，可接着用 comment_id 拉回复</span>
+<span class="tok-kw">const</span> res = <span class="tok-kw">await</span> <span class="tok-kw">fetch</span>(<span class="tok-str">`${API}/api/comment?id=${awemeId}&amp;count=20`</span>);
+<span class="tok-kw">const</span> { data } = <span class="tok-kw">await</span> res.json();
+<span class="tok-kw">for</span> (<span class="tok-kw">const</span> c <span class="tok-kw">of</span> data.comments) {
+  <span class="tok-com">// 把 [微笑] 等占位符换成表情图，Unicode emoji 原样保留</span>
+  <span class="tok-kw">let</span> html = c.text;
+  <span class="tok-kw">for</span> (<span class="tok-kw">const</span> [k, url] <span class="tok-kw">of</span> Object.entries(c.emojis || {})) {
+    html = html.replaceAll(k, <span class="tok-str">`&lt;img src="${url}" alt="${k}"&gt;`</span>);
+  }
+  <span class="tok-com">// c.likes / c.user.nickname / c.reply_total；用 c.id 拉回复</span>
+  <span class="tok-kw">const</span> replies = <span class="tok-kw">await</span> <span class="tok-kw">fetch</span>(<span class="tok-str">`${API}/api/comment?id=${awemeId}&amp;comment_id=${c.id}`</span>);
+}</pre>
+
+    <p>解析接口自动识别抖音、微博、B站、快手、小红书、豆包、即梦、今日头条、最右、皮皮虾、皮皮搞笑、豆包对话页与网易云的分享链接，返回的 <code>data</code> 含 <code>title</code>、<code>author</code>、<code>cover</code>、<code>url</code>、<code>quality</code>、<code>duration</code>、<code>images</code> 与 <code>video_backup</code> 等字段。<code>proxyurl</code> 支持明文或 Base64，<code>type</code> 取对应平台名（<code>douyin</code> / <code>weibo</code> / <code>bilibili</code> / <code>kuaishou</code> / <code>xiaohongshu</code> / <code>doubao</code> / <code>jimeng</code> / <code>toutiao</code> / <code>zuiyou</code> / <code>pixia</code> / <code>pigx</code> / <code>doubao-duihua</code> / <code>wangyiyun</code>）决定注入的 Referer。网易云额外接受 <code>level</code> 与 <code>type</code> 查询参数（如 <code>?id=歌曲ID&amp;level=lossless&amp;type=json</code>）。用户主页接口 <code>/api/user</code> 的 <code>data</code> 为 <code>{sec_uid, total, has_more, list}</code>，作品数组在 <code>list</code>，<code>count</code> 取 1–200。评论接口 <code>/api/comment</code> 的 <code>data</code> 为 <code>{comments, cursor, has_more, total}</code>，传 <code>comment_id</code> 时返回该条评论的回复；每条评论的 <code>emojis</code> 为表情占位符到图片 URL 的映射。</p>
     <p>服务可用环境变量 <code>ALLOWED_ORIGINS</code> 限制接入域名，多个域名用逗号分隔，支持单域名、子域名与泛域名 <code>*.example.com</code>；留空则放行全部。配置后仅来源命中白名单的请求可接入，其余返回 403。走 GitHub 部署时，给三个平台分别填 <code>CF_ALLOWED_ORIGINS</code>（Cloudflare）、<code>EO_ALLOWED_ORIGINS</code>（EdgeOne 海外）、<code>EO_CN_ALLOWED_ORIGINS</code>（EdgeOne 国内），每个都可填在 Secrets 或 Variables（同名时 Secret 优先），更新部署会自动注入对应平台，无需改代码。</p>
   </div>
 

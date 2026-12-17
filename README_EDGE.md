@@ -10,10 +10,10 @@
 
 | 平台 | 入口文件 | 部署方式 | 路由 |
 |------|----------|----------|------|
-| Cloudflare Workers | `workers/unified.js` | `wrangler deploy` 或控制台粘贴 | `/index2.html`（说明页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
-| EdgeOne Workers | `workers/unified.js` | 控制台上传 JS | `/index2.html`（说明页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
-| Cloudflare Pages | `functions/api/*.js` + `index2.html` | 连接仓库或 `wrangler pages deploy` | `/index2.html`（说明页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
-| EdgeOne Pages | `functions/api/*.js` + `index2.html` | 连接仓库，自动识别 `functions/` | `/index2.html`（说明页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
+| Cloudflare Workers | `workers/unified.js` | `wrangler deploy` 或控制台粘贴 | `/index2.html`（说明页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/comment`、`/api/health` |
+| EdgeOne Workers | `workers/unified.js` | 控制台上传 JS | `/index2.html`（说明页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/comment`、`/api/health` |
+| Cloudflare Pages | `functions/api/*.js` + `index2.html` | 连接仓库或 `wrangler pages deploy` | `/index2.html`（说明页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/comment`、`/api/health` |
+| EdgeOne Pages | `functions/api/*.js` + `index2.html` | 连接仓库，自动识别 `functions/` | `/index2.html`（说明页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/comment`、`/api/health` |
 
 所有入口同时导出：
 
@@ -30,10 +30,13 @@ workers/unified.js         单文件 Worker（解析 + 代理双路由，零外�
 functions/api/parse.js     Pages 路由：解析（核心已内联）
 functions/api/proxy.js     Pages 路由：媒体代理（核心已内联）
 functions/api/user.js      Pages 路由：用户主页（核心已内联，需登录 Cookie）
+functions/api/comment.js   Pages 路由：评论/回复（核心已内联，游客态）
 functions/api/health.js    Pages 路由：探活（静态，不访问上游）
 edge-core/parser.js        解析核心 + 多平台分派（平台无关）
 edge-core/proxy.js         代理核心源（平台无关）
 edge-core/user.js          用户主页入口 handleUser（需登录 Cookie）
+edge-core/comment.js       评论/回复入口 handleComment（游客态签名，无需 key）
+edge-core/douyin-emoji.js  抖音表情码 → 图片 URL 表（评论文本占位符替换）
 edge-core/platforms/douyin-home.js  抖音用户主页 feed 抓取（复用登录态签名）
 edge-core/seeds.js         抖音游客 Cookie 罐 + 浏览器指纹（自动刷新覆写）
 edge-core/douyin-sign.js   a_bogus / secsdk / msToken 签名库
@@ -183,6 +186,60 @@ GET /api/proxy?proxyurl={媒体直链}&type={douyin|weibo}&mediatype={video|imag
 curl -L -o video.mp4 "https://你的域名/api/proxy?proxyurl=$(echo -n '视频直链' | base64)&type=douyin&download=false"
 ```
 
+### 评论接口 `/api/comment`
+
+抓取抖音作品的评论列表或某条评论的回复列表。游客态签名接口（复用 `/api/parse` 的 `a_bogus`/`msToken`/secsdk 签名与游客 Cookie），公开数据，**无需登录 Cookie，也不校验 X-API-Key**，与 `/api/parse` 同类。支持 GET `?id=` / `?aweme_id=` / `?url=` 与 POST（JSON / 表单）。
+
+| 参数 | 说明 |
+|------|------|
+| `id` / `aweme_id` | 作品 aweme_id（纯数字）二选一；也可传 `url` 抖音分享链接，自动跳转提取 ID |
+| `cursor` | 分页游标，默认 `0` |
+| `count` | 每页条数，评论 1–50 默认 20，回复 1–30 默认 10 |
+| `comment_id` | 可选。传入则改抓该条评论的回复列表（走 `comment/list/reply/` 接口） |
+
+返回统一 JSON：
+
+```json
+{
+  "code": 200,
+  "msg": "ok",
+  "data": {
+    "comments": [
+      {
+        "id": "评论 cid",
+        "text": "评论内容，含 [微笑] 等表情占位符",
+        "emojis": {"[微笑]": "https://p3-pc-sign.douyinpic.com/obj/…表情图 URL"},
+        "create_time": 1735689600,
+        "likes": 12,
+        "reply_total": 3,
+        "reply_to": "被回复的评论 id",
+        "reply_to_reply": "被回复的二级评论 id",
+        "is_author": false,
+        "ip_label": "北京",
+        "sticker": null,
+        "images": [],
+        "user": {"uid": "", "sec_uid": "", "nickname": "昵称", "avatar": "https://…"}
+      }
+    ],
+    "cursor": 20,
+    "has_more": true,
+    "total": 138
+  }
+}
+```
+
+调用：
+
+```bash
+curl -s "https://你的域名/api/comment?id=作品ID&cursor=0&count=20"
+curl -s "https://你的域名/api/comment?url=抖音分享链接"
+curl -s "https://你的域名/api/comment?id=作品ID&comment_id=评论ID&count=10"
+```
+
+Workers 单文件与 Pages 四种入口均支持；`/api/comments`、`/comment` 为等价别名。字段归一化照搬 douyin-tool 的 `normalizeComment`，含表情贴纸、评论配图与用户信息。
+
+**表情显示**：评论 `text` 里的 `[微笑]`、`[赞]` 等是抖音表情占位符文字。每条评论额外返回 `emojis` 映射（只含该文本实际出现的占位符 → 表情图 URL），表情图取自抖音网页版表情表（`douyin-emoji.js`，214 条带签名长效链接，直连无需 Referer/Cookie）。前端按占位符替换为 `<img>` 即可显示表情图，例如把 `[微笑]` 换成 `<img src="data.emojis['[微笑]']">`；映射里没有的占位符保持原文字。Unicode emoji（😀👍）本就是 `text` 里的字符，前端直接显示即可。
+
 ### 探活接口 `/api/health`
 
 静态健康检查端点，固定返回 200，不访问任何上游平台、不消耗签名或代理资源，适合用作监控探活与可用性检测。频繁访问不会触发平台风控。
@@ -261,7 +318,7 @@ npx edgeone makers deploy
 
 工作流分四段：
 
-- `verify`：重跑 `python3 scripts/build.py` 比对生成物是否与 `edge-core/` 同步，并对五个入口做 `node --check` 语法校验。生成物没同步会直接失败，需先本地重跑 build 再提交。
+- `verify`：重跑 `python3 scripts/build.py` 比对生成物是否与 `edge-core/` 同步，并对六个入口做 `node --check` 语法校验。生成物没同步会直接失败，需先本地重跑 build 再提交。
 - `deploy-cf`：发布到 Cloudflare Workers（`npm run deploy-cf`，读取 `wrangler.toml`）。
 - `deploy-eo`：发布到 EdgeOne 海外版 Makers。
 - `deploy-eo-cn`：发布到 EdgeOne 国内版 Makers。
@@ -377,10 +434,10 @@ example.com, app.example.com
 
 ## 生成脚本
 
-`workers/unified.js` 与 `functions/api/{parse,proxy,user,health}.js` 由 `scripts/build.py` 从 `edge-core/` 内联生成（在仓库根目录执行）：
+`workers/unified.js` 与 `functions/api/{parse,proxy,user,comment,health}.js` 由 `scripts/build.py` 从 `edge-core/` 内联生成（在仓库根目录执行）：
 
 ```bash
 python3 scripts/build.py
 ```
 
-改动 `edge-core/` 下任意核心文件（`parser.js`、`proxy.js`、`access.js`、`seeds.js`、`douyin-sign.js`、`platforms/*.js`）后重跑该命令即可同步所有入口。解析入口额外内联 `seeds.js`、`douyin-sign.js` 与 `platforms/` 全部模块，代理入口保持精简不含签名逻辑。新增平台只需在 `edge-core/platforms/` 加一个模块，并在 `parser.js` 的 `PLATFORM_KEY_PATTERNS` 注册域名即可，无需改 build.py。
+改动 `edge-core/` 下任意核心文件（`parser.js`、`proxy.js`、`user.js`、`comment.js`、`douyin-emoji.js`、`access.js`、`seeds.js`、`douyin-sign.js`、`platforms/*.js`）后重跑该命令即可同步所有入口。解析入口额外内联 `seeds.js`、`douyin-sign.js` 与 `platforms/` 全部模块；评论入口额外内联 `douyin-emoji.js`；代理入口保持精简不含签名逻辑。新增平台只需在 `edge-core/platforms/` 加一个模块，并在 `parser.js` 的 `PLATFORM_KEY_PATTERNS` 注册域名即可，无需改 build.py。
