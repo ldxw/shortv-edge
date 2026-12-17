@@ -273,7 +273,7 @@
     </div>
     <div class="card">
       <h3>用户主页解析</h3>
-      <p><code>/api/user</code> 用登录态抓取指定抖音用户的作品列表，每条输出同一套媒体 JSON。属敏感接口，须配置 <code>USER_API_KEY</code> 并用 <code>X-API-Key</code> 头鉴权；登录 Cookie 走 secret 注入。</p>
+      <p><code>/api/user</code> 用登录态抓取指定抖音用户的作品列表，每条输出同一套媒体 JSON。属敏感接口，须按部署平台配置 <code>CF_USER_API_KEY</code> / <code>EO_USER_API_KEY</code> / <code>EO_CN_USER_API_KEY</code> 并用 <code>X-API-Key</code> 头鉴权；登录 Cookie 走 secret 注入。</p>
     </div>
   </div>
 
@@ -305,7 +305,7 @@
       <span class="endpoint">/api/user</span>
       <span class="tag">用户主页</span>
     </div>
-    <p>用登录态抓取抖音用户主页作品列表。支持 GET <code>?url=</code>/<code>?id=</code>/<code>?count=</code> 与 POST。<code>data</code> 含 <code>sec_uid</code>、<code>total</code>、<code>has_more</code> 与 <code>list</code>（作品数组在 <code>data.list</code>，每条与解析接口同结构，<code>count</code> 取 1–200）。须配置 <code>USER_API_KEY</code> 并用 <code>X-API-Key</code> 头鉴权（未配置时返回 503「接口未启用」，key 错误返回 401）；另需 <code>DOUYIN_LOGIN_COOKIE</code> secret 或单次请求用 <code>X-Douyin-Cookie</code> 头注入，否则返回 401「需要登录」。</p>
+    <p>用登录态抓取抖音用户主页作品列表。支持 GET <code>?url=</code>/<code>?id=</code>/<code>?count=</code> 与 POST。<code>data</code> 含 <code>sec_uid</code>、<code>total</code>、<code>has_more</code> 与 <code>list</code>（作品数组在 <code>data.list</code>，每条与解析接口同结构，<code>count</code> 取 1–200）。须按部署平台配置 <code>CF_USER_API_KEY</code> / <code>EO_USER_API_KEY</code> / <code>EO_CN_USER_API_KEY</code> 并用 <code>X-API-Key</code> 头鉴权（该平台未配置时返回 503「接口未启用」，key 错误返回 401）；另需 <code>DOUYIN_LOGIN_COOKIE</code> secret 或单次请求用 <code>X-Douyin-Cookie</code> 头注入，否则返回 401「需要登录」。</p>
     <pre><span class="tok-com"># 调用示例（须带 X-API-Key）</span>
 <span class="tok-kw">curl</span> -s -H <span class="tok-str">"X-API-Key: 你的key"</span> <span class="tok-str">"https://你的域名/api/user?url=抖音用户主页&amp;count=18"</span>
 <span class="tok-kw">curl</span> -s -H <span class="tok-str">"X-API-Key: 你的key"</span> <span class="tok-str">"https://你的域名/api/user?id=sec_uid&amp;count=18"</span></pre>
@@ -346,7 +346,7 @@
 videoEl.src = proxy;</pre>
 
     <span class="lang-tag">cURL · 用户主页</span>
-    <pre><span class="tok-com"># 需配置 USER_API_KEY（X-API-Key）与 DOUYIN_LOGIN_COOKIE，否则返回 503 / 401</span>
+    <pre><span class="tok-com"># 需配置对应平台的 *_USER_API_KEY（X-API-Key）与 DOUYIN_LOGIN_COOKIE，否则返回 503 / 401</span>
 <span class="tok-kw">curl</span> -s -H <span class="tok-str">"X-API-Key: 你的key"</span> <span class="tok-str">"https://你的域名/api/user?url=抖音用户主页&amp;count=18"</span>
 
 <span class="tok-com"># 单次请求用请求头注入登录 Cookie</span>

@@ -89,9 +89,9 @@ python3 scripts/build.py      # 重新内联生成四个入口
 
 ## 用户主页解析（需登录）
 
-`/api/user` 抓取指定抖音用户的主页作品列表，需登录态 Cookie（feed 接口 `/aweme/v1/web/aweme/post/` 无登录态取不到数据）。与 `/api/parse` 的单条契约不同，`data` 是作品数组，每条走同一套 16 字段契约。此接口可借登录 Cookie 抓取任意用户主页，属敏感接口，必须配置 `USER_API_KEY` 并用 `X-API-Key` 请求头鉴权，未配置时接口禁用。
+`/api/user` 抓取指定抖音用户的主页作品列表，需登录态 Cookie（feed 接口 `/aweme/v1/web/aweme/post/` 无登录态取不到数据）。与 `/api/parse` 的单条契约不同，`data` 是作品数组，每条走同一套 16 字段契约。此接口可借登录 Cookie 抓取任意用户主页，属敏感接口，必须按部署平台配置对应的 key 变量并用 `X-API-Key` 请求头鉴权，未配置时接口禁用。
 
-- **服务端 key 校验**：在 GitHub 填 `USER_API_KEY`（Secret 或 Variable），CI 部署时自动注入三个平台。请求须带 `X-API-Key: 你的key` 且匹配才放行；未填 `USER_API_KEY` 时接口返回 503「接口未启用」，key 缺失或错误返回 401。`OPTIONS` 预检不受 key 校验影响。
+- **服务端 key 校验**：三个部署平台各填一个独立变量 `CF_USER_API_KEY`（Cloudflare）、`EO_USER_API_KEY`（EdgeOne 海外）、`EO_CN_USER_API_KEY`（EdgeOne 国内），每个都可填在 Secrets 或 Variables（同名时 Secret 优先），CI 部署时分别注入对应平台。请求须带 `X-API-Key: 你的key` 且匹配才放行；该平台未填 key 变量时接口返回 503「接口未启用」，key 缺失或错误返回 401。`OPTIONS` 预检不受 key 校验影响。三者相互独立，只配其中一个也能正常用，未填的平台接口禁用。
 - 复用 `douyin-sign.js` 的本地签名（`a_bogus`/`msToken`/secsdk），只把游客凭证换成登录 Cookie，无需外部签名服务。
 - 登录 Cookie 在 GitHub 仓库填一个变量 `DOUYIN_LOGIN_COOKIE`（Secret 或 Variable 都行），CI 部署时自动注入三个平台；也可单次请求用头 `X-Douyin-Cookie` 注入（便于测试，不落库）。两者都没有时返回 401「需要登录」，前端据此提示用户。
 - 支持 GET（`?url=` / `?id=` / `?count=`）与 POST（JSON / 表单 / 纯文本）。
@@ -121,7 +121,7 @@ curl -s -H "X-API-Key: 你的key" "https://你的域名/api/user?url=抖音用�
 curl -s -H "X-API-Key: 你的key" "https://你的域名/api/user?id=sec_uid&count=18"
 ```
 
-不打算走 GitHub、直接在平台侧配置时，Cloudflare 用 `npx wrangler secret put USER_API_KEY`、EdgeOne 控制台加同名环境变量即可。CI 的 `USER_API_KEY` 未配置时同样不会覆盖平台侧已有值。
+不打算走 GitHub、直接在平台侧配置时，Cloudflare 用 `npx wrangler secret put USER_API_KEY`、EdgeOne 控制台加同名环境变量即可。CI 的三个 key 变量（`CF_USER_API_KEY` / `EO_USER_API_KEY` / `EO_CN_USER_API_KEY`）未配置时同样不会覆盖平台侧已有的 `USER_API_KEY` 值。
 
 登录 Cookie 无法像游客 Cookie 那样纯自动刷新（需扫码或短信登录），到期后只需更新 GitHub 里的 `DOUYIN_LOGIN_COOKIE` 变量并重新部署即可。
 
@@ -207,7 +207,7 @@ Workers 与 Pages 四种入口均支持，`/health` 为等价别名。
 
 - **解析 API**：同域用 `/api/parse`，跨域填完整地址 `https://解析域名/api/parse`
 - **代理 API**：同上，`/api/proxy`
-- **X-API-Key**：`/api/user` 服务端鉴权用，填 GitHub 里的 `USER_API_KEY` 值；`/api/parse` 与 `/api/proxy` 不校验 key
+- **X-API-Key**：`/api/user` 服务端鉴权用，填 GitHub 里对应平台的 `CF_USER_API_KEY` / `EO_USER_API_KEY` / `EO_CN_USER_API_KEY` 值；`/api/parse` 与 `/api/proxy` 不校验 key
 
 粘贴分享链接点「解析」即可。结果里的视频、封面、图片、备选画质、音乐都会自动拼上代理地址，绕过防盗链。解析失败时下方「查看原始 JSON」会显示后端返回。
 
@@ -300,7 +300,9 @@ Cloudflare Workers 默认域名是 `*.workers.dev`。想用自有域名，在仓
 | `CF_CUSTOM_DOMAIN` | 可选。Cloudflare Workers 自定义域名；填了 CI 自动绑定为 Custom Domain，未填则保留 `*.workers.dev` 默认域名。也可填在 Variables 里 |
 | `EDGEONE_PAGES_API_TOKEN` | EdgeOne 海外版 API Token |
 | `EDGEONE_CN_API_TOKEN` | EdgeOne 国内版 API Token（国内版部署必需） |
-| `USER_API_KEY` | 可选但 `/api/user` 必需。该接口的服务端鉴权 key，CI 自动注入三平台；未填时 `/api/user` 返回 503「接口未启用」。也可填在 Variables 里 |
+| `CF_USER_API_KEY` | 可选但 Cloudflare 的 `/api/user` 必需。该平台的服务端鉴权 key，CI 注入为 `USER_API_KEY`；未填时该平台 `/api/user` 返回 503「接口未启用」。也可填在 Variables 里 |
+| `EO_USER_API_KEY` | 可选但 EdgeOne 海外版的 `/api/user` 必需。CI 注入为 `USER_API_KEY`；未填时该平台 `/api/user` 返回 503。也可填在 Variables 里 |
+| `EO_CN_USER_API_KEY` | 可选但 EdgeOne 国内版的 `/api/user` 必需。CI 注入为 `USER_API_KEY`；未填时该平台 `/api/user` 返回 503。也可填在 Variables 里 |
 | `DOUYIN_LOGIN_COOKIE` | 可选。`/api/user` 用户主页解析所需登录 Cookie；填了 CI 自动注入三平台，未填则该接口返回「需要登录」。也可填在 Variables 里 |
 | `CF_ALLOWED_ORIGINS` | 可选。Cloudflare 接入域名白名单；也可填在 Variables 里，详见「接入域名白名单」 |
 | `EO_ALLOWED_ORIGINS` | 可选。EdgeOne 海外版白名单；也可填在 Variables 里 |
@@ -322,6 +324,9 @@ Cloudflare Workers 默认域名是 `*.workers.dev`。想用自有域名，在仓
 | `CF_ALLOWED_ORIGINS` | 空（放行全部） | Cloudflare 白名单，CI 注入；也可填在 Secrets 里 |
 | `EO_ALLOWED_ORIGINS` | 空（放行全部） | EdgeOne 海外版白名单，CI 注入；也可填在 Secrets 里 |
 | `EO_CN_ALLOWED_ORIGINS` | 空（放行全部） | EdgeOne 国内版白名单，CI 注入；也可填在 Secrets 里 |
+| `CF_USER_API_KEY` | 空（该平台 `/api/user` 禁用） | Cloudflare 的 `/api/user` 鉴权 key，CI 注入为 `USER_API_KEY`；也可填在 Secrets 里 |
+| `EO_USER_API_KEY` | 空（该平台 `/api/user` 禁用） | EdgeOne 海外版的 `/api/user` 鉴权 key，CI 注入为 `USER_API_KEY`；也可填在 Secrets 里 |
+| `EO_CN_USER_API_KEY` | 空（该平台 `/api/user` 禁用） | EdgeOne 国内版的 `/api/user` 鉴权 key，CI 注入为 `USER_API_KEY`；也可填在 Secrets 里 |
 
 ## 接入域名白名单
 
