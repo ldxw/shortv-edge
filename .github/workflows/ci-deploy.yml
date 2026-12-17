@@ -83,6 +83,18 @@ jobs:
             echo "::notice::未配置 DOUYIN_LOGIN_COOKIE，跳过同步；/api/user 会提示需要登录"
           fi
 
+      - name: Sync USER_API_KEY to Cloudflare secret
+        if: steps.cf.outputs.enabled == 'true'
+        env:
+          USER_API_KEY: ${{ secrets.USER_API_KEY || vars.USER_API_KEY }}
+        run: |
+          if [ -n "$USER_API_KEY" ]; then
+            printf '%s' "$USER_API_KEY" | npx wrangler secret put USER_API_KEY
+            echo "USER_API_KEY 已同步到 Cloudflare Workers secret"
+          else
+            echo "::notice::未配置 USER_API_KEY，/api/user 将禁用（fail-closed）"
+          fi
+
       - name: Inject CF_ALLOWED_ORIGINS into wrangler.toml
         if: steps.cf.outputs.enabled == 'true'
         env:
@@ -185,6 +197,19 @@ jobs:
             echo "::notice::未配置 DOUYIN_LOGIN_COOKIE，跳过同步；/api/user 会提示需要登录"
           fi
 
+      - name: Sync USER_API_KEY to EdgeOne env
+        if: steps.eo.outputs.enabled == 'true'
+        env:
+          USER_API_KEY: ${{ secrets.USER_API_KEY || vars.USER_API_KEY }}
+        run: |
+          if [ -n "$USER_API_KEY" ]; then
+            npx edgeone makers env set USER_API_KEY "$USER_API_KEY" \
+              -t "$EDGEONE_PAGES_API_TOKEN" -e production
+            echo "USER_API_KEY 已同步到 EdgeOne 海外版环境变量"
+          else
+            echo "::notice::未配置 USER_API_KEY，/api/user 将禁用（fail-closed）"
+          fi
+
       - name: Inject EO_ALLOWED_ORIGINS into EdgeOne env
         if: steps.eo.outputs.enabled == 'true'
         env:
@@ -262,6 +287,19 @@ jobs:
             echo "登录 Cookie 已同步到 EdgeOne 国内版环境变量"
           else
             echo "::notice::未配置 DOUYIN_LOGIN_COOKIE，跳过同步；/api/user 会提示需要登录"
+          fi
+
+      - name: Sync USER_API_KEY to EdgeOne CN env
+        if: steps.eo_cn.outputs.enabled == 'true'
+        env:
+          USER_API_KEY: ${{ secrets.USER_API_KEY || vars.USER_API_KEY }}
+        run: |
+          if [ -n "$USER_API_KEY" ]; then
+            npx edgeone makers env set USER_API_KEY "$USER_API_KEY" \
+              -t "$EDGEONE_CN_API_TOKEN" -e production
+            echo "USER_API_KEY 已同步到 EdgeOne 国内版环境变量"
+          else
+            echo "::notice::未配置 USER_API_KEY，/api/user 将禁用（fail-closed）"
           fi
 
       - name: Inject EO_CN_ALLOWED_ORIGINS into EdgeOne CN env
