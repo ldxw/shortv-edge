@@ -277,14 +277,14 @@ npx edgeone makers deploy
 
 ### 绑定 Cloudflare 自定义域名
 
-Cloudflare Workers 默认域名是 `*.workers.dev`。想用自有域名，在仓库填一个变量 `CF_CUSTOM_DOMAIN`（Secret 或 Variable 均可，同名时 Secret 优先），`deploy-cf` 会在部署前自动把它写成 `wrangler.toml` 的 `[[routes]]` 并由 `wrangler deploy` 绑定，不用手改配置文件。
+Cloudflare Workers 默认域名是 `*.workers.dev`。想用自有域名，在仓库填一个变量 `CF_CUSTOM_DOMAIN`（Secret 或 Variable 均可，同名时 Secret 优先），`deploy-cf` 会在部署前自动把它写成 `wrangler.toml` 的 `[[routes]]` 自定义域名并由 `wrangler deploy` 绑定，不用手改配置文件。
 
-- 值可以是裸域名 `api.example.com`，也可以是带协议/端口/路径的 URL（会先归一化到主机名，例如 `https://api.example.com:8443/path` → `api.example.com`）。路由 pattern 为 `域名/*`，`zone_name` 由域名推断（二级域用自身，多级子域去掉第一段）。
+- 值可以是裸域名 `api.example.com`，也可以是带协议/端口/路径的 URL（会先归一化到主机名，例如 `https://api.example.com:8443/path` → `api.example.com`）。写入的 `pattern` 是纯主机名（不带 `/*`），并带 `custom_domain = true`，对应 Cloudflare 的 Custom Domain 绑定方式。
 - 留空则打印 notice 跳过，保留 `*.workers.dev` 默认域名，不影响其它平台。
-- 前提是该域名已添加到当前 Cloudflare 账户的某个 zone，`wrangler` 才有权限绑定路由；否则部署会报错，按提示把域名加入账户即可。
+- 前提是该域名已添加到当前 Cloudflare 账户的某个 zone，且 DNS 记录指向该 Worker（CNAME 到 `*.workers.dev`），`wrangler` 才有权限绑定；否则部署会报错，按提示把域名加入账户即可。
 - 改完变量手动触发一次 `workflow_dispatch` 或 push 到 main 即生效。
 
-说明页 `index2.html` 已内联进 Worker，绑定自定义域名后访问 `/index2.html`（或 `/index2`）就能看到说明页，API 走同一域名的 `/api/*`，无需再单独部署 Pages。根路径 `/` 保持 404 JSON 兜底，不再显示说明页。注意 `wrangler` 的 `[[routes]]` 用的是 `域名/*` 全路径匹配，域名需已在账户的某个 zone 内。
+说明页 `index2.html` 已内联进 Worker，绑定自定义域名后访问 `/index2.html`（或 `/index2`）就能看到说明页，API 走同一域名的 `/api/*`，无需再单独部署 Pages。根路径 `/` 保持 404 JSON 兜底，不再显示说明页。绑定用 Custom Domain（`pattern` 不带 `/*`，`custom_domain = true`），域名需已在账户的某个 zone 内。
 
 ### 需要配置的 Secrets
 
@@ -294,7 +294,7 @@ Cloudflare Workers 默认域名是 `*.workers.dev`。想用自有域名，在仓
 |--------|------|
 | `CLOUDFLARE_API_TOKEN` | Cloudflare API Token（部署 Workers 必需） |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 账户 ID |
-| `CF_CUSTOM_DOMAIN` | 可选。Cloudflare Workers 自定义域名；填了 CI 自动绑定为 Workers 路由，未填则保留 `*.workers.dev` 默认域名。也可填在 Variables 里 |
+| `CF_CUSTOM_DOMAIN` | 可选。Cloudflare Workers 自定义域名；填了 CI 自动绑定为 Custom Domain，未填则保留 `*.workers.dev` 默认域名。也可填在 Variables 里 |
 | `EDGEONE_PAGES_API_TOKEN` | EdgeOne 海外版 API Token |
 | `EDGEONE_CN_API_TOKEN` | EdgeOne 国内版 API Token（国内版部署必需） |
 | `DOUYIN_LOGIN_COOKIE` | 可选。`/api/user` 用户主页解析所需登录 Cookie；填了 CI 自动注入三平台，未填则该接口返回「需要登录」。也可填在 Variables 里 |

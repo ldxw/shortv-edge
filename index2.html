@@ -391,7 +391,7 @@ videoEl.src = proxy;</pre>
 
   <div class="panel">
     <p>推送到 <code>main</code> 分支会由 GitHub Actions 自动部署 Cloudflare 与 EdgeOne（含国内版）。所需密钥与变量见 <code>README_EDGE.md</code>。改动解析或代理核心后，先运行 <code>python3 scripts/build.py</code> 同步生成物再提交。</p>
-    <p>Cloudflare 想用自有域名，给仓库填变量 <code>CF_CUSTOM_DOMAIN</code>（Secrets 或 Variables 均可），CI 会把 <code>api.example.com</code> 这类域名自动绑定为 Workers 路由（<code>域名/*</code>）；留空则保留 <code>*.workers.dev</code>。本说明页已内联进 Worker，访问 <code>/index2.html</code> 即可看到本页，API 走同域 <code>/api/*</code>。</p>
+    <p>Cloudflare 想用自有域名，给仓库填变量 <code>CF_CUSTOM_DOMAIN</code>（Secrets 或 Variables 均可），CI 会把 <code>api.example.com</code> 这类域名自动绑定为 Custom Domain（纯域名，不带 <code>/*</code>）；留空则保留 <code>*.workers.dev</code>。本说明页已内联进 Worker，访问 <code>/index2.html</code> 即可看到本页，API 走同域 <code>/api/*</code>。</p>
     <p>抖音游客 Cookie 由 GitHub Actions 每周自动刷新：无登录浏览器 mint 新凭证后提交并重部署；失败会保留旧凭证并开 issue 提醒。本地可用 <code>npm run seed</code> 手动刷新。</p>
   </div>
 

@@ -117,13 +117,11 @@ jobs:
             print("::notice::未配置 CF_CUSTOM_DOMAIN（Secret 或 Variable），保留 workers.dev 默认域名")
           else:
             host = (urlparse(raw if "://" in raw else "//" + raw).hostname or raw).rstrip(".")
-            labels = [x for x in host.split(".") if x]
-            zone = host if len(labels) <= 2 else ".".join(labels[1:])
             p = pathlib.Path("wrangler.toml")
             text = p.read_text()
-            block = "\n[[routes]]\npattern = " + json.dumps(host + "/*") + "\nzone_name = " + json.dumps(zone) + "\n"
+            block = "\n[[routes]]\npattern = " + json.dumps(host) + "\ncustom_domain = true\n"
             p.write_text(text.rstrip() + "\n" + block)
-            print(f"::notice::已将路由 {host}/*（zone_name={zone}）写入 wrangler.toml")
+            print(f"::notice::已将自定义域名 {host}（custom_domain=true）写入 wrangler.toml")
           PY
 
       - name: Deploy to Cloudflare Workers
