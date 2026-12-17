@@ -364,7 +364,7 @@ videoEl.src = proxy;</pre>
 }</pre>
 
     <p>解析接口自动识别抖音、微博、B站、快手、小红书、豆包、即梦、今日头条、最右、皮皮虾、皮皮搞笑、豆包对话页与网易云的分享链接，返回的 <code>data</code> 含 <code>title</code>、<code>author</code>、<code>cover</code>、<code>url</code>、<code>quality</code>、<code>duration</code>、<code>images</code> 与 <code>video_backup</code> 等字段。<code>proxyurl</code> 支持明文或 Base64，<code>type</code> 取对应平台名（<code>douyin</code> / <code>weibo</code> / <code>bilibili</code> / <code>kuaishou</code> / <code>xiaohongshu</code> / <code>doubao</code> / <code>jimeng</code> / <code>toutiao</code> / <code>zuiyou</code> / <code>pixia</code> / <code>pigx</code> / <code>doubao-duihua</code> / <code>wangyiyun</code>）决定注入的 Referer。网易云额外接受 <code>level</code> 与 <code>type</code> 查询参数（如 <code>?id=歌曲ID&amp;level=lossless&amp;type=json</code>）。用户主页接口 <code>/api/user</code> 的 <code>data</code> 为 <code>{sec_uid, total, has_more, list}</code>，作品数组在 <code>list</code>，<code>count</code> 取 1–200。</p>
-    <p>服务可用环境变量 <code>ALLOWED_ORIGINS</code> 限制接入域名，多个域名用逗号分隔，支持单域名、子域名与泛域名 <code>*.example.com</code>；留空则放行全部。配置后仅来源命中白名单的请求可接入，其余返回 403。</p>
+    <p>服务可用环境变量 <code>ALLOWED_ORIGINS</code> 限制接入域名，多个域名用逗号分隔，支持单域名、子域名与泛域名 <code>*.example.com</code>；留空则放行全部。配置后仅来源命中白名单的请求可接入，其余返回 403。走 GitHub 部署时，给三个平台分别填 <code>CF_ALLOWED_ORIGINS</code>（Cloudflare）、<code>EO_ALLOWED_ORIGINS</code>（EdgeOne 海外）、<code>EO_CN_ALLOWED_ORIGINS</code>（EdgeOne 国内），每个都可填在 Secrets 或 Variables（同名时 Secret 优先），更新部署会自动注入对应平台，无需改代码。</p>
   </div>
 
   <h2>部署</h2>

@@ -284,6 +284,11 @@ npx edgeone makers deploy
 | `EDGEONE_PAGES_API_TOKEN` | EdgeOne 海外版 API Token |
 | `EDGEONE_CN_API_TOKEN` | EdgeOne 国内版 API Token（国内版部署必需） |
 | `DOUYIN_LOGIN_COOKIE` | 可选。`/api/user` 用户主页解析所需登录 Cookie；填了 CI 自动注入三平台，未填则该接口返回「需要登录」。也可填在 Variables 里 |
+| `CF_ALLOWED_ORIGINS` | 可选。Cloudflare 接入域名白名单；也可填在 Variables 里，详见「接入域名白名单」 |
+| `EO_ALLOWED_ORIGINS` | 可选。EdgeOne 海外版白名单；也可填在 Variables 里 |
+| `EO_CN_ALLOWED_ORIGINS` | 可选。EdgeOne 国内版白名单；也可填在 Variables 里 |
+
+三个白名单变量各自独立，均可填在 Secrets 或 Variables 里（填 Secret 时同名的 Variable 会被忽略）。留空 = 该平台放行全部。
 
 ### 可选 Variables
 
@@ -295,6 +300,9 @@ npx edgeone makers deploy
 | `EDGEONE_PROJECT` | `shortv-edge` | 海外版项目名 |
 | `EDGEONE_CN_PROJECT` | `shortv-edge-cn` | 国内版项目名 |
 | `EDGEONE_LINK_MODE` | `auto` | 项目 link 模式 |
+| `CF_ALLOWED_ORIGINS` | 空（放行全部） | Cloudflare 白名单，CI 注入；也可填在 Secrets 里 |
+| `EO_ALLOWED_ORIGINS` | 空（放行全部） | EdgeOne 海外版白名单，CI 注入；也可填在 Secrets 里 |
+| `EO_CN_ALLOWED_ORIGINS` | 空（放行全部） | EdgeOne 国内版白名单，CI 注入；也可填在 Secrets 里 |
 
 ## 接入域名白名单
 
@@ -308,7 +316,17 @@ npx edgeone makers deploy
   - `*.example.com` —— 泛域名，匹配任意子域（不含 `example.com` 本身）
   - 带协议/端口/路径的写法会先归一化到主机名再比较，可直接填接入方给的 URL
 
-三个平台保持同名变量，按部署形态在对应位置配置：
+**推荐：在 GitHub 给三个平台各填一个独立变量，部署时分别注入。** 在仓库 Settings → Secrets and variables → Actions 里新增下面三个变量，每个都可填在 Secrets 或 Variables（同名时 Secret 优先），值就是该平台要放的域名列表：
+
+| 变量 | 作用平台 | CI 注入方式 |
+|------|----------|-------------|
+| `CF_ALLOWED_ORIGINS` | Cloudflare Workers / Pages | 部署前写入临时 `wrangler.toml` 的 `[vars].ALLOWED_ORIGINS`（真实域名不进仓库文件） |
+| `EO_ALLOWED_ORIGINS` | EdgeOne 海外版 | `link` 之后执行 `edgeone makers env set ALLOWED_ORIGINS` 注入 production 环境 |
+| `EO_CN_ALLOWED_ORIGINS` | EdgeOne 国内版 | 同上，注入国内版项目的 production 环境 |
+
+三者相互独立，可填不同域名列表，只配其中一个也能正常用；留空的平台跳过注入，保持放行全部，不影响其它平台。改完变量后手动触发一次 `workflow_dispatch` 或 push 到 main 即生效，无需改代码、无需重跑 build。
+
+不使用 GitHub 时，也可按部署形态直接在平台侧配同名变量（运行时环境变量名统一是 `ALLOWED_ORIGINS`）：
 
 | 部署形态 | 配置位置 |
 |----------|----------|
@@ -317,13 +335,16 @@ npx edgeone makers deploy
 | EdgeOne Workers | EdgeOne 控制台 → 边缘函数 → 对应函数 → 环境变量，新增 `ALLOWED_ORIGINS` |
 | EdgeOne Pages | EdgeOne Pages → 项目 → 设置 → 环境变量，新增 `ALLOWED_ORIGINS` |
 
-> GitHub Actions 部署刻意使用 `--skip-env-sync`，不会覆盖平台侧配置的环境变量，因此在控制台/`wrangler.toml` 配好一次即可，后续自动部署不会丢失。
+> 注意：GitHub 填了某个 `*_ALLOWED_ORIGINS` 变量后，CI 会在每次部署时用它的值覆盖对应平台侧同名的 `ALLOWED_ORIGINS` 变量。若只想在平台侧手动维护，就不要在 GitHub 填该平台的变量（或留空）。
 
-示例：
+各平台可填不同的域名列表，例如 Cloudflare 放一批、EdgeOne 放另一批：
 
-```toml
-[vars]
-ALLOWED_ORIGINS = "example.com, app.example.com, *.other.com"
+```
+# CF_ALLOWED_ORIGINS
+example.com, app.example.com
+
+# EO_ALLOWED_ORIGINS / EO_CN_ALLOWED_ORIGINS
+*.other.com
 ```
 
 ## 与 PHP API 的关系
