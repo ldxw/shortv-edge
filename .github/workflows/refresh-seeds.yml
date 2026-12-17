@@ -1,0 +1,144 @@
+name: Refresh guest seeds & deploy
+
+# 每周一 04:00 UTC（北京时间 12:00）刷新抖音游客 Cookie，重新生成入口并部署三平台。
+# 游客 Cookie（ttwid/UIFID_TEMP）有效期约一年，定期刷新避免解析接口因凭证过期失效。
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      EDGEONE_PAGES_API_TOKEN: ${{ secrets.EDGEONE_PAGES_API_TOKEN }}
+      EDGEONE_CN_API_TOKEN: ${{ secrets.EDGEONE_CN_API_TOKEN }}
+      EDGEONE_AREA: ${{ vars.EDGEONE_AREA || 'overseas' }}
+      EDGEONE_PROJECT: ${{ vars.EDGEONE_PROJECT || 'shortv-edge' }}
+      EDGEONE_CN_PROJECT: ${{ vars.EDGEONE_CN_PROJECT || 'shortv-edge-cn' }}
+      EDGEONE_LINK_MODE: ${{ vars.EDGEONE_LINK_MODE || 'auto' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: npm install --no-audit --no-fund
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Mint fresh guest cookies (retry up to 3 times)
+        id: seed
+        timeout-minutes: 12
+        run: |
+          for attempt in 1 2 3; do
+            echo "attempt $attempt"
+            if npm run seed; then exit 0; fi
+            sleep 15
+          done
+          echo "::error::抖音未返回可用游客 Cookie，保留现有 seeds。"
+          exit 1
+        env:
+          SEED_COUNT: 3
+
+      - name: Regenerate entry files from edge-core
+        run: |
+          python3 scripts/build.py
+          node --check workers/unified.js
+          node --check functions/api/parse.js
+          node --check functions/api/proxy.js
+
+      - name: Commit refreshed seeds and generated entries
+        id: commit
+        run: |
+          if git diff --quiet -- edge-core/seeds.js workers/unified.js functions/api/parse.js; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "seeds unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add edge-core/seeds.js workers/unified.js functions/api/parse.js
+          git commit -m "chore: refresh douyin guest seeds"
+          git pull --rebase origin main
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy Cloudflare Workers
+        if: steps.commit.outputs.changed == 'true' && env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: npm run deploy-cf
+
+      - name: Link EdgeOne overseas project
+        if: steps.commit.outputs.changed == 'true' && env.EDGEONE_PAGES_API_TOKEN != ''
+        run: |
+          for attempt in 1 2 3; do
+            if npx edgeone makers link -t "$EDGEONE_PAGES_API_TOKEN" -n "$EDGEONE_PROJECT" \
+              -a "$EDGEONE_AREA" --mode "$EDGEONE_LINK_MODE" --skip-env-sync --json; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+
+      - name: Deploy EdgeOne overseas
+        if: steps.commit.outputs.changed == 'true' && env.EDGEONE_PAGES_API_TOKEN != ''
+        run: |
+          npx edgeone makers deploy ./ -n "$EDGEONE_PROJECT" -e production \
+            -a "$EDGEONE_AREA" -t "$EDGEONE_PAGES_API_TOKEN" --json --skip-ai-gateway-sync
+
+      - name: Link EdgeOne CN project
+        if: steps.commit.outputs.changed == 'true' && env.EDGEONE_CN_API_TOKEN != ''
+        run: |
+          for attempt in 1 2 3; do
+            if npx edgeone makers link -t "$EDGEONE_CN_API_TOKEN" -n "$EDGEONE_CN_PROJECT" \
+              -a chinese-mainland --mode "$EDGEONE_LINK_MODE" --skip-env-sync --json; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+
+      - name: Deploy EdgeOne CN
+        if: steps.commit.outputs.changed == 'true' && env.EDGEONE_CN_API_TOKEN != ''
+        run: |
+          npx edgeone makers deploy ./ -n "$EDGEONE_CN_PROJECT" -e production \
+            -a chinese-mainland -t "$EDGEONE_CN_API_TOKEN" --json --skip-ai-gateway-sync
+
+      - name: Open or update seed failure issue
+        if: steps.seed.outcome == 'failure'
+        uses: actions/github-script@v7
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const title = '游客 Cookie 自动刷新失败｜短视频解析边缘版';
+            const open = await github.rest.issues.listForRepo({ owner, repo, state: 'open', per_page: 100 });
+            const existing = open.data.find((issue) => issue.title === title && !issue.pull_request);
+            const body = [
+              '本周没有拿到新的抖音游客 Cookie，服务仍使用旧 seeds。',
+              '可能是抖音风控、Playwright 浏览器或网络波动导致。可手动运行 `Refresh guest seeds & deploy` 重试。',
+              '',
+              `- 本次运行：${process.env.RUN_URL}`,
+            ].join('\n');
+            if (existing) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body });
+            } else {
+              await github.rest.issues.create({ owner, repo, title, body });
+            }

@@ -1,0 +1,221 @@
+name: CI & deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check generated entry files are in sync
+        run: |
+          set -euo pipefail
+          before="$(sha256sum workers/unified.js functions/api/parse.js functions/api/proxy.js functions/api/user.js functions/api/health.js)"
+          python3 scripts/build.py
+          after="$(sha256sum workers/unified.js functions/api/parse.js functions/api/proxy.js functions/api/user.js functions/api/health.js)"
+          if [ "$before" != "$after" ]; then
+            echo "::error::生成物与 edge-core/ 不同步，请在本地运行 python3 scripts/build.py 后提交"
+            exit 1
+          fi
+          echo "generated files in sync"
+
+      - name: Syntax check generated Workers / Functions
+        run: |
+          node --check workers/unified.js
+          node --check functions/api/parse.js
+          node --check functions/api/proxy.js
+          node --check functions/api/user.js
+          node --check functions/api/health.js
+
+  deploy-cf:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+
+      - name: Check Cloudflare credentials
+        id: cf
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID，跳过 Cloudflare 部署"
+          fi
+
+      - name: Sync DOUYIN_LOGIN_COOKIE to Cloudflare secret
+        if: steps.cf.outputs.enabled == 'true'
+        env:
+          DOUYIN_LOGIN_COOKIE: ${{ secrets.DOUYIN_LOGIN_COOKIE || vars.DOUYIN_LOGIN_COOKIE }}
+        run: |
+          if [ -n "$DOUYIN_LOGIN_COOKIE" ]; then
+            printf '%s' "$DOUYIN_LOGIN_COOKIE" | npx wrangler secret put DOUYIN_LOGIN_COOKIE
+            echo "登录 Cookie 已同步到 Cloudflare Workers secret"
+          else
+            echo "::notice::未配置 DOUYIN_LOGIN_COOKIE，跳过同步；/api/user 会提示需要登录"
+          fi
+
+      - name: Deploy to Cloudflare Workers
+        if: steps.cf.outputs.enabled == 'true'
+        run: npm run deploy-cf
+
+  deploy-eo:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      EDGEONE_PAGES_API_TOKEN: ${{ secrets.EDGEONE_PAGES_API_TOKEN }}
+      EDGEONE_AREA: ${{ vars.EDGEONE_AREA || 'overseas' }}
+      EDGEONE_PROJECT: ${{ vars.EDGEONE_PROJECT || 'shortv-edge' }}
+      EDGEONE_LINK_MODE: ${{ vars.EDGEONE_LINK_MODE || 'auto' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+
+      - name: Check EdgeOne credentials
+        id: eo
+        run: |
+          if [ -n "$EDGEONE_PAGES_API_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 EDGEONE_PAGES_API_TOKEN，跳过 EdgeOne 海外版部署"
+          fi
+
+      - name: Link EdgeOne project
+        if: steps.eo.outputs.enabled == 'true'
+        run: |
+          for attempt in 1 2 3; do
+            echo "attempt $attempt"
+            if npx edgeone makers link \
+              -t "$EDGEONE_PAGES_API_TOKEN" \
+              -n "$EDGEONE_PROJECT" \
+              -a "$EDGEONE_AREA" \
+              --mode "$EDGEONE_LINK_MODE" \
+              --skip-env-sync --json; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+
+      - name: Sync DOUYIN_LOGIN_COOKIE to EdgeOne env
+        if: steps.eo.outputs.enabled == 'true'
+        env:
+          DOUYIN_LOGIN_COOKIE: ${{ secrets.DOUYIN_LOGIN_COOKIE || vars.DOUYIN_LOGIN_COOKIE }}
+        run: |
+          if [ -n "$DOUYIN_LOGIN_COOKIE" ]; then
+            npx edgeone makers env set DOUYIN_LOGIN_COOKIE "$DOUYIN_LOGIN_COOKIE" \
+              -t "$EDGEONE_PAGES_API_TOKEN" -e production
+            echo "登录 Cookie 已同步到 EdgeOne 海外版环境变量"
+          else
+            echo "::notice::未配置 DOUYIN_LOGIN_COOKIE，跳过同步；/api/user 会提示需要登录"
+          fi
+
+      - name: Deploy to EdgeOne Makers
+        if: steps.eo.outputs.enabled == 'true'
+        run: |
+          npx edgeone makers deploy ./ \
+            -n "$EDGEONE_PROJECT" \
+            -e production \
+            -a "$EDGEONE_AREA" \
+            -t "$EDGEONE_PAGES_API_TOKEN" \
+            --json --skip-ai-gateway-sync
+
+  deploy-eo-cn:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      EDGEONE_CN_API_TOKEN: ${{ secrets.EDGEONE_CN_API_TOKEN }}
+      EDGEONE_CN_PROJECT: ${{ vars.EDGEONE_CN_PROJECT || 'shortv-edge-cn' }}
+      EDGEONE_LINK_MODE: ${{ vars.EDGEONE_LINK_MODE || 'auto' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+
+      - name: Check EdgeOne CN credentials
+        id: eo_cn
+        run: |
+          if [ -n "$EDGEONE_CN_API_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 EDGEONE_CN_API_TOKEN，跳过 EdgeOne 国内版部署"
+          fi
+
+      - name: Link EdgeOne CN project
+        if: steps.eo_cn.outputs.enabled == 'true'
+        run: |
+          for attempt in 1 2 3; do
+            echo "attempt $attempt"
+            if npx edgeone makers link \
+              -t "$EDGEONE_CN_API_TOKEN" \
+              -n "$EDGEONE_CN_PROJECT" \
+              -a chinese-mainland \
+              --mode "$EDGEONE_LINK_MODE" \
+              --skip-env-sync --json; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+
+      - name: Sync DOUYIN_LOGIN_COOKIE to EdgeOne CN env
+        if: steps.eo_cn.outputs.enabled == 'true'
+        env:
+          DOUYIN_LOGIN_COOKIE: ${{ secrets.DOUYIN_LOGIN_COOKIE || vars.DOUYIN_LOGIN_COOKIE }}
+        run: |
+          if [ -n "$DOUYIN_LOGIN_COOKIE" ]; then
+            npx edgeone makers env set DOUYIN_LOGIN_COOKIE "$DOUYIN_LOGIN_COOKIE" \
+              -t "$EDGEONE_CN_API_TOKEN" -e production
+            echo "登录 Cookie 已同步到 EdgeOne 国内版环境变量"
+          else
+            echo "::notice::未配置 DOUYIN_LOGIN_COOKIE，跳过同步；/api/user 会提示需要登录"
+          fi
+
+      - name: Deploy to EdgeOne CN
+        if: steps.eo_cn.outputs.enabled == 'true'
+        run: |
+          npx edgeone makers deploy ./ \
+            -n "$EDGEONE_CN_PROJECT" \
+            -e production \
+            -a chinese-mainland \
+            -t "$EDGEONE_CN_API_TOKEN" \
+            --json --skip-ai-gateway-sync

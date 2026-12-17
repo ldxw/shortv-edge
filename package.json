@@ -1,0 +1,22 @@
+{
+  "name": "shortv-edge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "短视频解析 + 媒体代理 · Cloudflare / EdgeOne 双平台边缘版",
+  "scripts": {
+    "build": "python3 scripts/build.py",
+    "seed": "node scripts/mint-seeds.mjs",
+    "login": "node scripts/mint-login.mjs",
+    "dev-cf": "wrangler dev",
+    "dev-eo": "edgeone makers dev",
+    "deploy-cf": "wrangler deploy",
+    "deploy-eo": "edgeone makers deploy ./ -n shortv-edge -e production",
+    "deploy-eo-cn": "edgeone makers deploy ./ -n shortv-edge-cn -e production"
+  },
+  "devDependencies": {
+    "edgeone": "latest",
+    "playwright": "^1.66.0",
+    "wrangler": "latest"
+  }
+}

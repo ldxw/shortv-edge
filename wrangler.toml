@@ -1,0 +1,22 @@
+# Cloudflare Workers 部署配置
+# 单文件 Worker：workers/unified.js（解析 + 代理双路由，CF/EO 通用）
+name = "short-videos-edge"
+main = "workers/unified.js"
+compatibility_date = "2024-09-23"
+
+# 国内 EdgeOne 与国际 Cloudflare 共用同一份 workers/unified.js，无需改代码。
+# EdgeOne Workers 部署时忽略本文件，直接在控制台上传 workers/unified.js 即可。
+
+# 接入域名白名单：只有来源（Origin / Referer）命中下列域名的请求才会被接入。
+# 多个域名用英文逗号分隔；支持单域名、子域名与泛域名（*.example.com）。
+# 留空 = 放行全部（保持开放接入）。三个平台保持同名变量 ALLOWED_ORIGINS。
+[vars]
+ALLOWED_ORIGINS = ""
+
+# 抖音用户主页解析（/api/user）所需登录 Cookie 是敏感凭证，不写入本文件。
+# Cloudflare：npx wrangler secret put DOUYIN_LOGIN_COOKIE
+# EdgeOne：控制台 → 边缘函数 → 环境变量，新增同名 secret DOUYIN_LOGIN_COOKIE
+# 也可在单次请求用头 X-Douyin-Cookie 注入（便于测试，不落库）。
+
+[observ]
+enabled = true
