@@ -1,19 +1,19 @@
 # 短视频解析 · 双平台通用版
 
-把原项目的解析与媒体代理能力改造成 **Cloudflare + EdgeOne 国内外都能运行** 的边缘版本，并新增一个通过 API 接入的首页。
+把原项目的解析与媒体代理能力改造成 **Cloudflare + EdgeOne 国内外都能运行** 的边缘版本，并新增一个通过 API 接入的说明页（`/index2.html`）。
 
 ## 部署形态一览
 
 同一份核心逻辑（`edge-core/`），四种入口任选其一：
 
-首页 `index.html` 会被 `build.py` 内联进 `workers/unified.js`，因此 Workers 形态访问根路径 `/` 或 `/index.html` 也能看到首页；Pages 形态直接用仓库根的 `index.html`。
+说明页 `index2.html` 会被 `build.py` 内联进 `workers/unified.js`，Workers 形态访问 `/index2.html`（或别名 `/index2`）即可看到说明页；根路径 `/` 保持 404 JSON 兜底，不再显示说明页。Pages 形态把 `index2.html` 作为静态文件直接返回。
 
 | 平台 | 入口文件 | 部署方式 | 路由 |
 |------|----------|----------|------|
-| Cloudflare Workers | `workers/unified.js` | `wrangler deploy` 或控制台粘贴 | `/`（首页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
-| EdgeOne Workers | `workers/unified.js` | 控制台上传 JS | `/`（首页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
-| Cloudflare Pages | `functions/api/*.js` + `index.html` | 连接仓库或 `wrangler pages deploy` | `/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
-| EdgeOne Pages | `functions/api/*.js` + `index.html` | 连接仓库，自动识别 `functions/` | `/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
+| Cloudflare Workers | `workers/unified.js` | `wrangler deploy` 或控制台粘贴 | `/index2.html`（说明页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
+| EdgeOne Workers | `workers/unified.js` | 控制台上传 JS | `/index2.html`（说明页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
+| Cloudflare Pages | `functions/api/*.js` + `index2.html` | 连接仓库或 `wrangler pages deploy` | `/index2.html`（说明页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
+| EdgeOne Pages | `functions/api/*.js` + `index2.html` | 连接仓库，自动识别 `functions/` | `/index2.html`（说明页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
 
 所有入口同时导出：
 
@@ -25,7 +25,7 @@
 ## 目录结构
 
 ```
-index.html                 首页：通过 API 接入解析 + 代理
+index2.html                说明页：通过 API 接入解析 + 代理（Workers 形态内联进 unified.js 的 /index2.html）
 workers/unified.js         单文件 Worker（解析 + 代理双路由，零外部依赖）
 functions/api/parse.js     Pages 路由：解析（核心已内联）
 functions/api/proxy.js     Pages 路由：媒体代理（核心已内联）
@@ -44,7 +44,7 @@ scripts/build.py           从 edge-core/ 内联生成四个入口
 wrangler.toml              Cloudflare Workers 部署配置
 ```
 
-`workers/unified.js` 与 `functions/api/*.js` 由 `edge-core/` 内联生成，避免 Pages 对相对导入的解析差异。此外 `index.html` 会被内联进 `workers/unified.js` 的首页路由，让 Workers 形态也能直接访问根路径首页。改动核心或首页后重跑 `python3 scripts/build.py` 重新生成。
+`workers/unified.js` 与 `functions/api/*.js` 由 `edge-core/` 内联生成，避免 Pages 对相对导入的解析差异。此外 `index2.html` 会被内联进 `workers/unified.js` 的 `/index2.html` 路由，Workers 形态访问该路径即可看到说明页，根路径 `/` 仍是 404 JSON 兜底。改动核心或说明页后重跑 `python3 scripts/build.py` 重新生成。
 
 ## 抖音游客 Cookie
 
@@ -198,9 +198,9 @@ GET /api/health
 
 Workers 与 Pages 四种入口均支持，`/health` 为等价别名。
 
-## 首页接入
+## 说明页接入
 
-打开 `index.html`（或与 Pages 一起部署）。顶部填写：
+打开 `/index2.html`（Workers 形态）或仓库根的 `index2.html`（Pages 形态）。顶部填写：
 
 - **解析 API**：同域用 `/api/parse`，跨域填完整地址 `https://解析域名/api/parse`
 - **代理 API**：同上，`/api/proxy`
@@ -228,7 +228,7 @@ npx edgeone login         # EdgeOne 侧
 ```bash
 npm run dev-cf            # 本地调试，读取 wrangler.toml
 npx wrangler deploy       # 发布 Workers，入口 workers/unified.js
-npx wrangler pages deploy .   # 发布 Pages（functions/ + index.html）
+npx wrangler pages deploy .   # 发布 Pages（functions/ + index2.html）
 ```
 
 Pages 方式也可直接在 Cloudflare Dashboard → Pages → 连接 Git 仓库，构建命令留空，输出目录填 `.`。
@@ -248,7 +248,7 @@ npx edgeone makers deploy
 或走控制台：
 
 - Workers：EdgeOne 控制台 → 边缘函数 → 新建，上传 `workers/unified.js` 全文，绑定触发规则（路径匹配 `/api/*`），得到访问域名。
-- Pages：EdgeOne Pages → 导入 Git 仓库，框架预设选「其他/静态」，`functions/` 目录会被自动识别为 Serverless 函数，`index.html` 作为首页，部署后访问首页即可使用。
+- Pages：EdgeOne Pages → 导入 Git 仓库，框架预设选「其他/静态」，`functions/` 目录会被自动识别为 Serverless 函数，`index2.html` 作为说明页，部署后访问 `/index2.html` 即可使用。
 
 > `dev-cf` / `dev-eo` 均为本地开发入口；两者共用同一套路由 `/api/parse`、`/api/proxy`，无需改代码即可切换平台。发布到生产环境按上面各平台的发布命令或控制台操作执行。
 
@@ -284,7 +284,7 @@ Cloudflare Workers 默认域名是 `*.workers.dev`。想用自有域名，在仓
 - 前提是该域名已添加到当前 Cloudflare 账户的某个 zone，`wrangler` 才有权限绑定路由；否则部署会报错，按提示把域名加入账户即可。
 - 改完变量手动触发一次 `workflow_dispatch` 或 push 到 main 即生效。
 
-首页 `index.html` 已内联进 Worker，绑定自定义域名后访问根路径 `/` 或 `/index.html` 就能看到首页，API 走同一域名的 `/api/*`，无需再单独部署 Pages。注意 `wrangler` 的 `[[routes]]` 用的是 `域名/*` 全路径匹配，域名需已在账户的某个 zone 内。
+说明页 `index2.html` 已内联进 Worker，绑定自定义域名后访问 `/index2.html`（或 `/index2`）就能看到说明页，API 走同一域名的 `/api/*`，无需再单独部署 Pages。根路径 `/` 保持 404 JSON 兜底，不再显示说明页。注意 `wrangler` 的 `[[routes]]` 用的是 `域名/*` 全路径匹配，域名需已在账户的某个 zone 内。
 
 ### 需要配置的 Secrets
 
@@ -364,7 +364,7 @@ example.com, app.example.com
 
 ## 与 PHP API 的关系
 
-原 `api/` 下的 PHP 接口（多平台解析、聚合入口 `sv.php`、媒体代理 `svproxyurl.php`）保持不变，可继续部署在 PHP 服务器。本边缘版覆盖的是原有 Cloudflare Worker 的两个能力（解析 + 代理），并用统一路由和首页把它们串起来。
+原 `api/` 下的 PHP 接口（多平台解析、聚合入口 `sv.php`、媒体代理 `svproxyurl.php`）保持不变，可继续部署在 PHP 服务器。本边缘版覆盖的是原有 Cloudflare Worker 的两个能力（解析 + 代理），并用统一路由和说明页（`/index2.html`）把它们串起来。
 
 ## 生成脚本
 
