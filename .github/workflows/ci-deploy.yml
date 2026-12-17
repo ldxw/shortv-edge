@@ -191,9 +191,21 @@ jobs:
           DOUYIN_LOGIN_COOKIE: ${{ secrets.DOUYIN_LOGIN_COOKIE || vars.DOUYIN_LOGIN_COOKIE }}
         run: |
           if [ -n "$DOUYIN_LOGIN_COOKIE" ]; then
-            npx edgeone makers env set DOUYIN_LOGIN_COOKIE "$DOUYIN_LOGIN_COOKIE" \
-              -t "$EDGEONE_PAGES_API_TOKEN" -e production
-            echo "登录 Cookie 已同步到 EdgeOne 海外版环境变量"
+            ok=0
+            for attempt in 1 2 3; do
+              echo "env set attempt $attempt: DOUYIN_LOGIN_COOKIE"
+              if npx edgeone makers env set DOUYIN_LOGIN_COOKIE "$DOUYIN_LOGIN_COOKIE" \
+                -t "$EDGEONE_PAGES_API_TOKEN" -e production; then
+                ok=1
+                break
+              fi
+              sleep $((attempt * 10))
+            done
+            if [ "$ok" = "1" ]; then
+              echo "登录 Cookie 已同步到 EdgeOne 海外版环境变量"
+            else
+              echo "::warning::DOUYIN_LOGIN_COOKIE 同步失败（重试 3 次），保留 EdgeOne 平台侧已有值；首次部署时该项暂未生效"
+            fi
           else
             echo "::notice::未配置 DOUYIN_LOGIN_COOKIE，跳过同步；/api/user 会提示需要登录"
           fi
@@ -204,9 +216,21 @@ jobs:
           USER_API_KEY: ${{ secrets.EO_USER_API_KEY || vars.EO_USER_API_KEY }}
         run: |
           if [ -n "$USER_API_KEY" ]; then
-            npx edgeone makers env set USER_API_KEY "$USER_API_KEY" \
-              -t "$EDGEONE_PAGES_API_TOKEN" -e production
-            echo "EO_USER_API_KEY 已同步到 EdgeOne 海外版环境变量（USER_API_KEY）"
+            ok=0
+            for attempt in 1 2 3; do
+              echo "env set attempt $attempt: USER_API_KEY"
+              if npx edgeone makers env set USER_API_KEY "$USER_API_KEY" \
+                -t "$EDGEONE_PAGES_API_TOKEN" -e production; then
+                ok=1
+                break
+              fi
+              sleep $((attempt * 10))
+            done
+            if [ "$ok" = "1" ]; then
+              echo "EO_USER_API_KEY 已同步到 EdgeOne 海外版环境变量（USER_API_KEY）"
+            else
+              echo "::warning::EO_USER_API_KEY 同步失败（重试 3 次），保留 EdgeOne 平台侧已有值；首次部署时该项暂未生效"
+            fi
           else
             echo "::notice::未配置 EO_USER_API_KEY，/api/user 将禁用（fail-closed）"
           fi
@@ -217,9 +241,21 @@ jobs:
           ALLOWED_ORIGINS: ${{ secrets.EO_ALLOWED_ORIGINS || vars.EO_ALLOWED_ORIGINS }}
         run: |
           if [ -n "$ALLOWED_ORIGINS" ]; then
-            npx edgeone makers env set ALLOWED_ORIGINS "$ALLOWED_ORIGINS" \
-              -t "$EDGEONE_PAGES_API_TOKEN" -e production
-            echo "::notice::已将 EO_ALLOWED_ORIGINS 同步到 EdgeOne 海外版环境变量"
+            ok=0
+            for attempt in 1 2 3; do
+              echo "env set attempt $attempt: ALLOWED_ORIGINS"
+              if npx edgeone makers env set ALLOWED_ORIGINS "$ALLOWED_ORIGINS" \
+                -t "$EDGEONE_PAGES_API_TOKEN" -e production; then
+                ok=1
+                break
+              fi
+              sleep $((attempt * 10))
+            done
+            if [ "$ok" = "1" ]; then
+              echo "::notice::已将 EO_ALLOWED_ORIGINS 同步到 EdgeOne 海外版环境变量"
+            else
+              echo "::warning::EO_ALLOWED_ORIGINS 同步失败（重试 3 次），保留 EdgeOne 平台侧已有值；不影响本次部署"
+            fi
           else
             echo "::notice::未配置 EO_ALLOWED_ORIGINS（Secret 或 Variable），跳过同步（放行全部）"
           fi
@@ -227,12 +263,20 @@ jobs:
       - name: Deploy to EdgeOne Makers
         if: steps.eo.outputs.enabled == 'true'
         run: |
-          npx edgeone makers deploy ./ \
-            -n "$EDGEONE_PROJECT" \
-            -e production \
-            -a "$EDGEONE_AREA" \
-            -t "$EDGEONE_PAGES_API_TOKEN" \
-            --json --skip-ai-gateway-sync
+          for attempt in 1 2 3; do
+            echo "deploy attempt $attempt: EdgeOne Makers"
+            if npx edgeone makers deploy ./ \
+              -n "$EDGEONE_PROJECT" \
+              -e production \
+              -a "$EDGEONE_AREA" \
+              -t "$EDGEONE_PAGES_API_TOKEN" \
+              --json --skip-ai-gateway-sync; then
+              exit 0
+            fi
+            sleep $((attempt * 10))
+          done
+          echo "::error::EdgeOne 海外版部署失败（重试 3 次）"
+          exit 1
 
   deploy-eo-cn:
     needs: verify
@@ -283,9 +327,21 @@ jobs:
           DOUYIN_LOGIN_COOKIE: ${{ secrets.DOUYIN_LOGIN_COOKIE || vars.DOUYIN_LOGIN_COOKIE }}
         run: |
           if [ -n "$DOUYIN_LOGIN_COOKIE" ]; then
-            npx edgeone makers env set DOUYIN_LOGIN_COOKIE "$DOUYIN_LOGIN_COOKIE" \
-              -t "$EDGEONE_CN_API_TOKEN" -e production
-            echo "登录 Cookie 已同步到 EdgeOne 国内版环境变量"
+            ok=0
+            for attempt in 1 2 3; do
+              echo "env set attempt $attempt: DOUYIN_LOGIN_COOKIE"
+              if npx edgeone makers env set DOUYIN_LOGIN_COOKIE "$DOUYIN_LOGIN_COOKIE" \
+                -t "$EDGEONE_CN_API_TOKEN" -e production; then
+                ok=1
+                break
+              fi
+              sleep $((attempt * 10))
+            done
+            if [ "$ok" = "1" ]; then
+              echo "登录 Cookie 已同步到 EdgeOne 国内版环境变量"
+            else
+              echo "::warning::DOUYIN_LOGIN_COOKIE 同步失败（重试 3 次），保留 EdgeOne 平台侧已有值；首次部署时该项暂未生效"
+            fi
           else
             echo "::notice::未配置 DOUYIN_LOGIN_COOKIE，跳过同步；/api/user 会提示需要登录"
           fi
@@ -296,9 +352,21 @@ jobs:
           USER_API_KEY: ${{ secrets.EO_CN_USER_API_KEY || vars.EO_CN_USER_API_KEY }}
         run: |
           if [ -n "$USER_API_KEY" ]; then
-            npx edgeone makers env set USER_API_KEY "$USER_API_KEY" \
-              -t "$EDGEONE_CN_API_TOKEN" -e production
-            echo "EO_CN_USER_API_KEY 已同步到 EdgeOne 国内版环境变量（USER_API_KEY）"
+            ok=0
+            for attempt in 1 2 3; do
+              echo "env set attempt $attempt: USER_API_KEY"
+              if npx edgeone makers env set USER_API_KEY "$USER_API_KEY" \
+                -t "$EDGEONE_CN_API_TOKEN" -e production; then
+                ok=1
+                break
+              fi
+              sleep $((attempt * 10))
+            done
+            if [ "$ok" = "1" ]; then
+              echo "EO_CN_USER_API_KEY 已同步到 EdgeOne 国内版环境变量（USER_API_KEY）"
+            else
+              echo "::warning::EO_CN_USER_API_KEY 同步失败（重试 3 次），保留 EdgeOne 平台侧已有值；首次部署时该项暂未生效"
+            fi
           else
             echo "::notice::未配置 EO_CN_USER_API_KEY，/api/user 将禁用（fail-closed）"
           fi
@@ -309,9 +377,21 @@ jobs:
           ALLOWED_ORIGINS: ${{ secrets.EO_CN_ALLOWED_ORIGINS || vars.EO_CN_ALLOWED_ORIGINS }}
         run: |
           if [ -n "$ALLOWED_ORIGINS" ]; then
-            npx edgeone makers env set ALLOWED_ORIGINS "$ALLOWED_ORIGINS" \
-              -t "$EDGEONE_CN_API_TOKEN" -e production
-            echo "::notice::已将 EO_CN_ALLOWED_ORIGINS 同步到 EdgeOne 国内版环境变量"
+            ok=0
+            for attempt in 1 2 3; do
+              echo "env set attempt $attempt: ALLOWED_ORIGINS"
+              if npx edgeone makers env set ALLOWED_ORIGINS "$ALLOWED_ORIGINS" \
+                -t "$EDGEONE_CN_API_TOKEN" -e production; then
+                ok=1
+                break
+              fi
+              sleep $((attempt * 10))
+            done
+            if [ "$ok" = "1" ]; then
+              echo "::notice::已将 EO_CN_ALLOWED_ORIGINS 同步到 EdgeOne 国内版环境变量"
+            else
+              echo "::warning::EO_CN_ALLOWED_ORIGINS 同步失败（重试 3 次），保留 EdgeOne 平台侧已有值；不影响本次部署"
+            fi
           else
             echo "::notice::未配置 EO_CN_ALLOWED_ORIGINS（Secret 或 Variable），跳过同步（放行全部）"
           fi
@@ -319,9 +399,17 @@ jobs:
       - name: Deploy to EdgeOne CN
         if: steps.eo_cn.outputs.enabled == 'true'
         run: |
-          npx edgeone makers deploy ./ \
-            -n "$EDGEONE_CN_PROJECT" \
-            -e production \
-            -a chinese-mainland \
-            -t "$EDGEONE_CN_API_TOKEN" \
-            --json --skip-ai-gateway-sync
+          for attempt in 1 2 3; do
+            echo "deploy attempt $attempt: EdgeOne CN"
+            if npx edgeone makers deploy ./ \
+              -n "$EDGEONE_CN_PROJECT" \
+              -e production \
+              -a chinese-mainland \
+              -t "$EDGEONE_CN_API_TOKEN" \
+              --json --skip-ai-gateway-sync; then
+              exit 0
+            fi
+            sleep $((attempt * 10))
+          done
+          echo "::error::EdgeOne 国内版部署失败（重试 3 次）"
+          exit 1
