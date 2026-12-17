@@ -3830,7 +3830,9 @@ const MEDIA_PRESETS = {
 const CORS_HEADERS = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Range",
+    // <video> 分段播放需要读到 Content-Range / Accept-Ranges / Content-Length
+    "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length",
 };
 
 const JSON_HEADERS = {"Content-Type": "application/json; charset=utf-8"};
@@ -3894,7 +3896,7 @@ async function fetchWithTimeout(url, options, timeout) {
  * 统一媒体代理核心：校验 URL → 手动跟随 302（每跳保持 Referer，最多 MAX_REDIRECTS）→ 流式转发
  * @returns {Promise<{status: number, data: ReadableStream|object, headers?: object}>}
  */
-async function proxyMedia(targetUrl, platformKey, mediaKey, download) {
+async function proxyMedia(targetUrl, platformKey, mediaKey, download, range) {
     const platform = PLATFORM_PRESETS[platformKey];
     const media = MEDIA_PRESETS[mediaKey];
 
@@ -3914,6 +3916,8 @@ async function proxyMedia(targetUrl, platformKey, mediaKey, download) {
         "Connection": "keep-alive",
         "Referer": platform.referer,
     };
+    // 透传客户端 Range 给上游，让 <video> 能分段拉取而不是整段落盘后再播
+    if (range) requestHeaders["Range"] = range;
 
     try {
         let current = targetUrl;
@@ -3940,7 +3944,9 @@ async function proxyMedia(targetUrl, platformKey, mediaKey, download) {
             redirects++;
         }
 
-        if (response.status !== 200) {
+        // 带 Range 时上游返回 206 属正常分段响应；未带 Range 时只接受 200
+        const okStatus = range ? (response.status === 200 || response.status === 206) : response.status === 200;
+        if (!okStatus) {
             await response.body?.cancel().catch(() => {});
             let msg = `请求失败，HTTP状态码: ${response.status}`;
             if (response.status === 403) {
@@ -3955,14 +3961,23 @@ async function proxyMedia(targetUrl, platformKey, mediaKey, download) {
                 ? (contentType.split("/")[1] || "jpg").split(";")[0]
                 : "mp4";
 
+        // 回传分段相关头，浏览器才能正确拼接/定位视频分片
+        const passthrough = ["Content-Range", "Accept-Ranges", "Content-Length", "Content-Encoding"];
         const responseHeaders = {
             "Content-Type": contentType,
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-            "Access-Control-Allow-Headers": "Content-Type",
+            "Access-Control-Allow-Headers": "Content-Type, Range",
+            "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length",
             "X-Proxy": `${platform.label}-${mediaKey}-proxy`,
             ...(media.cache ? {"Cache-Control": media.cache} : {}),
         };
+        for (const h of passthrough) {
+            const v = response.headers.get(h);
+            if (v) responseHeaders[h] = v;
+        }
+        // 未拿到 Accept-Ranges 时按支持分段告知浏览器，便于拖动进度条
+        if (!responseHeaders["Accept-Ranges"]) responseHeaders["Accept-Ranges"] = "bytes";
 
         if (download !== "false") {
             const filename = `${platform.label}_${mediaKey}_${await hashFilename(targetUrl)}.${ext}`;
@@ -3970,8 +3985,8 @@ async function proxyMedia(targetUrl, platformKey, mediaKey, download) {
             Object.assign(responseHeaders, media.downloadExtra);
         }
 
-        // 流式转发上游 body，不落盘、不受 Worker 内存限制
-        return {status: 200, data: response.body, headers: responseHeaders};
+        // 流式转发上游 body，不落盘、不受 Worker 内存限制；分段时保留 206
+        return {status: response.status, data: response.body, headers: responseHeaders};
     } catch (err) {
         const reason = err?.name === "AbortError" ? "请求超时" : (err?.message || "未知错误");
         return {status: 500, data: {code: 500, msg: "请求失败", error: reason}};
@@ -4031,13 +4046,16 @@ async function handleProxy(request, env) {
             return jsonResponse({code: 400, msg: "URL解码失败", original_url: proxyurl}, 400);
         }
 
+        // <video> 分段请求带的 Range，透传给上游以支持边下边播
+        const range = (request.headers && request.headers.get("range")) || "";
+
         // mediatype 未指定时自动探测上游媒体类型
         let mediaKey = urlObj.searchParams.get("mediatype");
         if (mediaKey !== "image" && mediaKey !== "video") {
             mediaKey = await getMediaType(decodedUrl, platformKey);
         }
 
-        const result = await proxyMedia(decodedUrl, platformKey, mediaKey, download);
+        const result = await proxyMedia(decodedUrl, platformKey, mediaKey, download, range);
 
         // 代理过程失败：返回 JSON 错误
         if (result.data && typeof result.data === "object" && result.data.code) {
