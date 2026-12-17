@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 从 edge-core/ 核心模块生成各平台入口：
-  - workers/unified.js        Workers 单文件（解析 + 代理 + 用户主页 + 探活路由）
+  - workers/unified.js        Workers 单文件（首页 + 解析 + 代理 + 用户主页 + 探活路由）
   - functions/api/parse.js    Pages 解析路由（核心内联）
   - functions/api/proxy.js    Pages 代理路由（核心内联）
   - functions/api/user.js     Pages 用户主页路由（核心内联）
@@ -9,10 +9,12 @@
 
 改动 edge-core/ 后运行：python3 scripts/build.py
 """
+import json
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CORE = ROOT / "edge-core"
+INDEX_HTML = ROOT.joinpath("index.html").read_text(encoding="utf-8")
 PARSER = CORE.joinpath("parser.js").read_text(encoding="utf-8")
 PROXY = CORE.joinpath("proxy.js").read_text(encoding="utf-8")
 ACCESS = CORE.joinpath("access.js").read_text(encoding="utf-8")
@@ -58,13 +60,19 @@ WRAPPED = (
 ROUTER = r"""
 
 /* ============================================================
- * 统一路由：/api/parse 解析；/api/proxy 媒体代理；/api/user 用户主页；/api/health 探活；其余 404。
+ * 统一路由：/ 首页；/api/parse 解析；/api/proxy 媒体代理；/api/user 用户主页；/api/health 探活；其余 404。
+ * 首页 HTML 由 build.py 从 index.html 内联到 EDGE_INDEX_HTML，零外部依赖。
  * 同一入口同时兼容：
  *   - Cloudflare Workers   : export default { fetch }
  *   - EdgeOne Workers      : export default { fetch }
  *   - Cloudflare Pages     : onRequest(context)
  *   - EdgeOne Pages        : onRequest(context)
  * ============================================================ */
+const EDGE_INDEX_HTML = __INDEX_HTML__;
+const EDGE_HTML_HEADERS = {
+    "content-type": "text/html; charset=utf-8",
+    "access-control-allow-origin": "*",
+};
 const EDGE_JSON_HEADERS = {
     "content-type": "application/json; charset=utf-8",
     "access-control-allow-origin": "*",
@@ -93,6 +101,9 @@ async function edgeRoute(request, env) {
             {status: 200, headers: EDGE_JSON_HEADERS}
         );
     }
+    if (path === "/" || path === "/index.html") {
+        return new Response(EDGE_INDEX_HTML, {status: 200, headers: EDGE_HTML_HEADERS});
+    }
     if (request.method === "OPTIONS") {
         return new Response(null, {status: 204, headers: {
             "access-control-allow-origin": "*",
@@ -102,7 +113,7 @@ async function edgeRoute(request, env) {
     }
 
     return new Response(
-        JSON.stringify({code: 404, msg: "未找到该路由，可用 /api/parse、/api/proxy、/api/user 或 /api/health", data: []}),
+        JSON.stringify({code: 404, msg: "未找到该路由，可用 /、/api/parse、/api/proxy、/api/user 或 /api/health", data: []}),
         {status: 404, headers: EDGE_JSON_HEADERS}
     );
 }
@@ -132,7 +143,7 @@ WORKER_HEADER = (
     "/**\n"
     " * 短视频解析 + 媒体代理 · 双平台通用单文件 Worker\n"
     " * 适用：Cloudflare Workers / EdgeOne Workers / Cloudflare Pages / EdgeOne Pages\n"
-    " * 路由：/api/parse（解析）  /api/proxy（防盗链代理）  /api/user（用户主页，需登录 Cookie）  /api/health（探活）\n"
+    " * 路由：/（首页）  /api/parse（解析）  /api/proxy（防盗链代理）  /api/user（用户主页，需登录 Cookie）  /api/health（探活）\n"
     " * 由 edge-core 自动生成，改动核心后运行 python3 scripts/build.py。\n"
     " */\n"
 )
@@ -196,9 +207,13 @@ export default onRequest;
 
 
 def main():
+    html_literal = json.dumps(INDEX_HTML, ensure_ascii=False)
+    router = ROUTER.replace("__INDEX_HTML__", html_literal)
+    assert "__INDEX_HTML__" not in router, "首页占位符未替换"
+
     workers = ROOT / "workers"
     workers.mkdir(parents=True, exist_ok=True)
-    (workers / "unified.js").write_text(WORKER_HEADER + WRAPPED + ROUTER, encoding="utf-8")
+    (workers / "unified.js").write_text(WORKER_HEADER + WRAPPED + router, encoding="utf-8")
 
     fn_dir = ROOT / "functions" / "api"
     fn_dir.mkdir(parents=True, exist_ok=True)

@@ -6,10 +6,12 @@
 
 同一份核心逻辑（`edge-core/`），四种入口任选其一：
 
+首页 `index.html` 会被 `build.py` 内联进 `workers/unified.js`，因此 Workers 形态访问根路径 `/` 或 `/index.html` 也能看到首页；Pages 形态直接用仓库根的 `index.html`。
+
 | 平台 | 入口文件 | 部署方式 | 路由 |
 |------|----------|----------|------|
-| Cloudflare Workers | `workers/unified.js` | `wrangler deploy` 或控制台粘贴 | `/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
-| EdgeOne Workers | `workers/unified.js` | 控制台上传 JS | `/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
+| Cloudflare Workers | `workers/unified.js` | `wrangler deploy` 或控制台粘贴 | `/`（首页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
+| EdgeOne Workers | `workers/unified.js` | 控制台上传 JS | `/`（首页）、`/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
 | Cloudflare Pages | `functions/api/*.js` + `index.html` | 连接仓库或 `wrangler pages deploy` | `/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
 | EdgeOne Pages | `functions/api/*.js` + `index.html` | 连接仓库，自动识别 `functions/` | `/api/parse`、`/api/proxy`、`/api/user`、`/api/health` |
 
@@ -42,7 +44,7 @@ scripts/build.py           从 edge-core/ 内联生成四个入口
 wrangler.toml              Cloudflare Workers 部署配置
 ```
 
-`workers/unified.js` 与 `functions/api/*.js` 由 `edge-core/` 内联生成，避免 Pages 对相对导入的解析差异。改动核心后重跑 `python3 scripts/build.py` 重新生成。
+`workers/unified.js` 与 `functions/api/*.js` 由 `edge-core/` 内联生成，避免 Pages 对相对导入的解析差异。此外 `index.html` 会被内联进 `workers/unified.js` 的首页路由，让 Workers 形态也能直接访问根路径首页。改动核心或首页后重跑 `python3 scripts/build.py` 重新生成。
 
 ## 抖音游客 Cookie
 
@@ -273,6 +275,17 @@ npx edgeone makers deploy
 
 它复用上面同一组 Secrets / Variables，`concurrency` 与 `ci-deploy.yml` 同为 `production-deploy`，避免两个工作流同时部署打架。
 
+### 绑定 Cloudflare 自定义域名
+
+Cloudflare Workers 默认域名是 `*.workers.dev`。想用自有域名，在仓库填一个变量 `CF_CUSTOM_DOMAIN`（Secret 或 Variable 均可，同名时 Secret 优先），`deploy-cf` 会在部署前自动把它写成 `wrangler.toml` 的 `[[routes]]` 并由 `wrangler deploy` 绑定，不用手改配置文件。
+
+- 值可以是裸域名 `api.example.com`，也可以是带协议/端口/路径的 URL（会先归一化到主机名，例如 `https://api.example.com:8443/path` → `api.example.com`）。路由 pattern 为 `域名/*`，`zone_name` 由域名推断（二级域用自身，多级子域去掉第一段）。
+- 留空则打印 notice 跳过，保留 `*.workers.dev` 默认域名，不影响其它平台。
+- 前提是该域名已添加到当前 Cloudflare 账户的某个 zone，`wrangler` 才有权限绑定路由；否则部署会报错，按提示把域名加入账户即可。
+- 改完变量手动触发一次 `workflow_dispatch` 或 push 到 main 即生效。
+
+首页 `index.html` 已内联进 Worker，绑定自定义域名后访问根路径 `/` 或 `/index.html` 就能看到首页，API 走同一域名的 `/api/*`，无需再单独部署 Pages。注意 `wrangler` 的 `[[routes]]` 用的是 `域名/*` 全路径匹配，域名需已在账户的某个 zone 内。
+
 ### 需要配置的 Secrets
 
 在仓库 Settings → Secrets and variables → Actions 里添加：
@@ -281,6 +294,7 @@ npx edgeone makers deploy
 |--------|------|
 | `CLOUDFLARE_API_TOKEN` | Cloudflare API Token（部署 Workers 必需） |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 账户 ID |
+| `CF_CUSTOM_DOMAIN` | 可选。Cloudflare Workers 自定义域名；填了 CI 自动绑定为 Workers 路由，未填则保留 `*.workers.dev` 默认域名。也可填在 Variables 里 |
 | `EDGEONE_PAGES_API_TOKEN` | EdgeOne 海外版 API Token |
 | `EDGEONE_CN_API_TOKEN` | EdgeOne 国内版 API Token（国内版部署必需） |
 | `DOUYIN_LOGIN_COOKIE` | 可选。`/api/user` 用户主页解析所需登录 Cookie；填了 CI 自动注入三平台，未填则该接口返回「需要登录」。也可填在 Variables 里 |
@@ -300,6 +314,7 @@ npx edgeone makers deploy
 | `EDGEONE_PROJECT` | `shortv-edge` | 海外版项目名 |
 | `EDGEONE_CN_PROJECT` | `shortv-edge-cn` | 国内版项目名 |
 | `EDGEONE_LINK_MODE` | `auto` | 项目 link 模式 |
+| `CF_CUSTOM_DOMAIN` | 空（用 workers.dev） | Cloudflare 自定义域名，CI 自动绑定为 Workers 路由；也可填在 Secrets 里 |
 | `CF_ALLOWED_ORIGINS` | 空（放行全部） | Cloudflare 白名单，CI 注入；也可填在 Secrets 里 |
 | `EO_ALLOWED_ORIGINS` | 空（放行全部） | EdgeOne 海外版白名单，CI 注入；也可填在 Secrets 里 |
 | `EO_CN_ALLOWED_ORIGINS` | 空（放行全部） | EdgeOne 国内版白名单，CI 注入；也可填在 Secrets 里 |
